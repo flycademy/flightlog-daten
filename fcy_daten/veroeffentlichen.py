@@ -8,8 +8,8 @@ Schlüssel schon im Release, lädt der Job nichts hoch; die Beschreibung legt er
 Verschlüsselt (ab Build 25y, Accountable Manager 17.11.2026): Steht der öffentliche Schlüssel des Servers in fcy_daten/schluessel.pub,
 legt der Job <datei>.v (siehe fcy_daten/schloss.py) und <datei>.v.json ab (Größe und SHA-256 der verschlüsselten Datei und
 des Klartexts, Fingerabdruck des Schlüssels, Fassung). Lesen kann sie nur der Server des Flight Log.
-Offen: <datei> und <datei>.json (Größe, SHA-256, Fassung), solange FCY_OFFEN nicht „nein“ ist (Übergang, bis Build 25y live
-ist; danach entfallen die offenen Dateien). Hochgeladen mit der GitHub-CLI (GH_TOKEN = github.token, GITHUB_REPOSITORY aus
+Offen: <datei> und <datei>.json (Größe, SHA-256, Fassung) nur, wenn FCY_OFFEN „ja“ ist. Der Übergang mit offenen Dateien ist seit
+29.12.2026 beendet (Accountable Manager); „ja“ ist nur für den Notfall, z. B. wenn der Server seinen Schlüssel verliert. Hochgeladen mit der GitHub-CLI (GH_TOKEN = github.token, GITHUB_REPOSITORY aus
 GitHub Actions). Der Datendienst des Flight Log (private/flightlog/dienst.php) holt sich die Dateien selbst; auf GitHub
 liegt dafür kein Geheimnis.
 
@@ -76,7 +76,8 @@ def _veroeffentlicht(repo: str, name: str) -> dict | None:
 
 
 def offen() -> bool:
-    return os.environ.get("FCY_OFFEN", "").strip().lower() != "nein"
+    """Übergang beendet (Accountable Manager 29.12.2026): offen nur noch, wenn die Repository-Variable FCY_OFFEN „ja“ ist."""
+    return os.environ.get("FCY_OFFEN", "").strip().lower() == "ja"
 
 
 def _gh(*args: str, pruefen: bool = True) -> subprocess.CompletedProcess:
@@ -94,7 +95,7 @@ def main(argv=None) -> int:
     b = beschreibung(pfad)
     pk = S.oeffentlich_laden()
     if pk is None and not offen():
-        raise SystemExit("weder offen (FCY_OFFEN = nein) noch verschlüsselt (kein Schlüssel in fcy_daten/schluessel.pub)")
+        raise SystemExit("weder offen (FCY_OFFEN ist nicht „ja“) noch verschlüsselt (kein Schlüssel in fcy_daten/schluessel.pub)")
     repo = os.environ.get("GITHUB_REPOSITORY", "flycademy/flightlog-daten")
     if nur_neu and b["fassung"]:
         gleich = True
@@ -135,7 +136,7 @@ def main(argv=None) -> int:
             json.dump(b, f, ensure_ascii=False)
         _gh("release", "upload", TAG, pfad, "--clobber", "-R", repo)
         _gh("release", "upload", TAG, js, "--clobber", "-R", repo)
-        print(f"veröffentlicht (offen, Übergang): {b['datei']} ({b['groesse']} Byte, Fassung {b['fassung']})")
+        print(f"veröffentlicht (offen): {b['datei']} ({b['groesse']} Byte, Fassung {b['fassung']})")
     return 0
 
 

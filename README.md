@@ -58,20 +58,20 @@ Das Dateiformat beschreibt `fcy_daten/format.py`. Gelesen werden die Dateien von
 ## Verschlüsselung (ab Build 25y, Accountable Manager 17.11.2026)
 
 - Der Server des Flight Log erzeugt sein Schlüsselpaar selbst (`private/flightlog/daten/schluessel/geheim.key` und `oeffentlich.txt`). Der geheime Teil verlässt den Server nie; eine Sicherungskopie legt der Accountable Manager mit FileZilla außerhalb der Arbeitsordner ab.
-- Der öffentliche Teil steht in `fcy_daten/schluessel.pub`. Mit ihm kann man nur verschlüsseln. Solange die Datei fehlt, legen die Jobs nur offen ab, und die Karte wird gar nicht veröffentlicht.
+- Der öffentliche Teil steht in `fcy_daten/schluessel.pub`. Mit ihm kann man nur verschlüsseln. Fehlt die Datei, brechen die Jobs beim Veröffentlichen ab, und die Karte wird gar nicht veröffentlicht.
 - Jeder Job legt `<datei>.v` und `<datei>.v.json` ab (Größe und SHA-256 der verschlüsselten Datei und des Klartexts, Fingerabdruck des Schlüssels, Fassung). Verfahren: libsodium, je Datei ein neuer Dateischlüssel, versiegelt für den Server (`crypto_box_seal`), die Datei in Stücken zu 1 MiB mit `crypto_secretstream_xchacha20poly1305` (Aufbau in `fcy_daten/schloss.py`).
-- **Übergang:** Solange die Repository-Variable `FCY_OFFEN` nicht `nein` ist, legen die Jobs zusätzlich die offenen Dateien ab, damit ältere Builds (bis 25x) weiter Daten bekommen. Nach dem „ja“ des Accountable Managers entfallen sie.
+- **Übergang beendet (Accountable Manager, 29.12.2026):** Die Jobs legen nur noch verschlüsselt ab; ältere Builds (bis 25x) bekommen keine Daten mehr. Für den Notfall (Server hat seinen Schlüssel verloren) legen sie mit der Repository-Variable `FCY_OFFEN` = `ja` zusätzlich offen ab.
 - **Karte:** nur verschlüsselt (`karte-<Zyklus>-*.bin.v`). Lesbar bleibt das Verzeichnis `karte-verzeichnis.bin`: Zyklen, Dateinamen, Größen, Prüfsummen, Fingerabdruck, Umriss Deutschlands, Quellen. Ändert sich der Schlüssel, rechnet der Job alle Zyklen neu.
 - **Zweige `ergebnis-…`:** nur verschlüsselt mit einem Prüfschlüssel, den der Prüfer beim Start angibt (Eingabe `pruefschluessel`); ohne ihn kein Ergebnis. Der Zweig `stand` (Lebenszeichen des Winds) enthält nur die Beschreibung.
 - **Protokolle der Läufe:** Zahlen und Prüfergebnisse, keine Einzelwerte aus den Daten.
 
 ## So kommen die Daten auf den Server
 
-1. Jeder Job rechnet, prüft und lädt seine Datei mit Beschreibung in das Release `daten` hoch (verschlüsselt, im Übergang auch offen). Dafür reicht das eingebaute `GITHUB_TOKEN`; es gibt keine Secrets.
+1. Jeder Job rechnet, prüft und lädt seine Datei mit Beschreibung in das Release `daten` hoch (verschlüsselt). Dafür reicht das eingebaute `GITHUB_TOKEN`; es gibt keine Secrets.
 2. `dienst.php` holt sich die Dateien von `https://github.com/flycademy/flightlog-daten/releases/download/daten/…`:
    - fehlt eine Datei, sofort;
    - sonst im Hintergrund nach der Antwort, Wind spätestens alle 10 Minuten, Luftraum alle 6 Stunden, Gelände, Orte, Pisten und Hindernisse täglich (Hindernisse nach einer Woche ohne Prüfung vor der Antwort).
-3. Der Dienst nimmt die verschlüsselte Fassung, wenn er sie entschlüsseln kann, sonst (im Übergang) die offene. Er tauscht eine Datei nur aus, wenn Größe und Prüfsumme zur Beschreibung passen. Klappt ein Abruf nicht, bleibt die vorige Datei.
+3. Der Dienst nimmt die verschlüsselte Fassung, wenn er sie entschlüsseln kann, sonst die offene, falls es eine gibt. Er tauscht eine Datei nur aus, wenn Größe und Prüfsumme zur Beschreibung passen. Klappt ein Abruf nicht, bleibt die vorige Datei.
 
 **Einrichten:** nichts. Gelände und Orte einmal von Hand starten (Actions → **Gelände** bzw. **Orte** → „Run workflow“), ebenso **Hindernisse** beim ersten Mal, damit die Datei vor dem ersten Lauf nach Plan da ist. Danach laufen Wind (alle 3 Stunden), Luftraum und Hindernisse (täglich), Pisten (wöchentlich) und Orte (monatlich) von selbst.
 

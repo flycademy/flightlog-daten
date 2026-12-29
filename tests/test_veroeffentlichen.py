@@ -30,11 +30,17 @@ def test_veroeffentlichen():
         os.environ["GITHUB_REPOSITORY"] = "flycademy/flightlog-daten"
         alt_schl = os.environ.get("FCY_SCHLUESSEL")
         os.environ["FCY_SCHLUESSEL"] = os.path.join(tmp, "fehlt.pub")   # ohne Schlüssel (auch wenn fcy_daten/schluessel.pub da ist)
+        alt_offen = os.environ.get("FCY_OFFEN")
+        os.environ["FCY_OFFEN"] = "ja"
         try:
             assert V.main([datei]) == 0
             assert V.main([datei]) == 0      # zweiter Lauf: Release ist da
         finally:
             os.environ["PATH"] = alt
+            if alt_offen is None:
+                os.environ.pop("FCY_OFFEN", None)
+            else:
+                os.environ["FCY_OFFEN"] = alt_offen
             if alt_schl is None:
                 os.environ.pop("FCY_SCHLUESSEL", None)
             else:
@@ -62,7 +68,7 @@ def _gh_falle(tmp, protokoll):
 
 
 def test_verschluesselt():
-    """25y: mit Schlüssel im Repository zusätzlich <datei>.v und .v.json; mit FCY_OFFEN = nein nur verschlüsselt."""
+    """25y: mit Schlüssel im Repository <datei>.v und .v.json; offen dazu nur mit FCY_OFFEN = ja (seit 29.12.2026)."""
     with tempfile.TemporaryDirectory() as tmp:
         datei = os.path.join(tmp, "orte.bin")
         F.schreibe_orte(datei, {"quelle": "Test", "erzeugt": "2026-11-17T15:00:00Z"},
@@ -73,9 +79,9 @@ def test_verschluesselt():
         os.environ["PATH"] = tmp + os.pathsep + alt["PATH"]
         os.environ["FCY_SCHLUESSEL"] = os.path.join(tmp, "k", "oeffentlich.txt")
         try:
-            for offen, erwartet in (("", ["orte.bin.v", "orte.bin.v.json", "orte.bin", "orte.bin.json"]),
-                                    ("nein", ["orte.bin.v", "orte.bin.v.json"])):
-                protokoll = os.path.join(tmp, "gh_" + (offen or "ja") + ".log")
+            for offen, erwartet in (("ja", ["orte.bin.v", "orte.bin.v.json", "orte.bin", "orte.bin.json"]),
+                                    ("nein", ["orte.bin.v", "orte.bin.v.json"]), ("", ["orte.bin.v", "orte.bin.v.json"])):
+                protokoll = os.path.join(tmp, "gh_" + (offen or "leer") + ".log")
                 _gh_falle(tmp, protokoll)
                 os.environ["FCY_OFFEN"] = offen
                 for x in ("orte.bin.json", "orte.bin.v", "orte.bin.v.json"):
@@ -92,10 +98,10 @@ def test_verschluesselt():
                 assert bv["schluessel"] == S.fp_hex(kp[32:]) and bv["fassung"] == "2026-11-17T15:00:00Z"
                 assert S.entschluesseln(datei + ".v", kp) == d
                 assert b"Braunschweig" not in dv
-                assert os.path.exists(datei + ".json") == (offen != "nein")
+                assert os.path.exists(datei + ".json") == (offen == "ja")
             # weder offen noch Schlüssel: Abbruch
             os.environ["FCY_SCHLUESSEL"] = os.path.join(tmp, "fehlt.pub")
-            os.environ["FCY_OFFEN"] = "nein"
+            os.environ["FCY_OFFEN"] = ""
             try:
                 V.main([datei]); raise AssertionError("ohne Schlüssel und ohne offen veröffentlicht")
             except SystemExit:
@@ -117,7 +123,7 @@ def test_nur_neue_fassung():
         alt = dict(os.environ)
         os.environ["PATH"] = tmp + os.pathsep + alt["PATH"]
         os.environ["FCY_SCHLUESSEL"] = os.path.join(tmp, "k", "oeffentlich.txt")
-        os.environ["FCY_OFFEN"] = ""
+        os.environ["FCY_OFFEN"] = "ja"
         try:
             for name, im_release, erwartet in (
                     ("gleich", {"orte.bin.v.json": {"fassung": "2026-11-18T09:00:00Z", "schluessel": fp},
