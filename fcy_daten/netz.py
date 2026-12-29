@@ -1,7 +1,6 @@
 """Abrufe mit Wiederholung."""
 from __future__ import annotations
 
-import bz2
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -28,13 +27,12 @@ def hole(url: str, versuche: int = 4, timeout: int = 60, ok404: bool = False) ->
     raise RuntimeError(f"Abruf fehlgeschlagen: {url}: {letzter}")
 
 
-def hole_bz2(url: str) -> bytes:
-    return bz2.decompress(hole(url))
-
-
-def verzeichnis(url: str) -> list[str]:
-    """Dateinamen einer Apache/nginx-Verzeichnisliste."""
-    html = hole(url).decode("utf-8", "replace")
+def verzeichnis(url: str, ok404: bool = False) -> list[str]:
+    """Dateinamen einer Apache/nginx-Verzeichnisliste (mit ok404: leer, wenn es das Verzeichnis nicht gibt)."""
+    roh = hole(url, ok404=ok404)
+    if roh is None:
+        return []
+    html = roh.decode("utf-8", "replace")
     return sorted(set(re.findall(r'href="([^"?/][^"]*?)"', html)))
 
 

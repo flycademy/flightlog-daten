@@ -38,7 +38,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: cache
-          key: hhl-icon-d2-v1
+          key: hhl-icon-d2-v2   # v2: Dreiecksgitter (neue Ablage des DWD seit Dezember 2026)
       - name: Wind rechnen
         run: bash werkzeug/lauf.sh python -m fcy_daten.wind --aus out/wind.bin --hhl-cache cache/hhl.npz
       - name: Prüfen

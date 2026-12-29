@@ -1,4 +1,6 @@
-"""Künstliche ICON-D2-Dateien (GRIB2, bz2) im Verzeichnisaufbau von opendata.dwd.de — für Tests ohne Netz.
+"""Künstliche ICON-D2-Dateien (GRIB2, Dreiecksgitter, CCSDS) im Verzeichnisaufbau von opendata.dwd.de — für Tests ohne Netz.
+
+Die „Zellen“ sind unregelmäßig verteilte Punkte ohne Ordnung (wie beim echten Modellgitter); die Randzellen fehlen (Bitmap).
 
 Felder sind bekannte Funktionen der Höhe, damit die Umrechnung auf feste Höhen exakt nachgeprüft werden kann:
   Gelände  hs(lat, lon) = 300 + 600 · max(0, 1 − d/0,25°)   (ein Berg um 47,5° N / 9,5° E, Gipfel 900 m)
@@ -9,21 +11,35 @@ Felder sind bekannte Funktionen der Höhe, damit die Umrechnung auf feste Höhen
 """
 from __future__ import annotations
 
-import bz2
 import os
 
 import eccodes
 import numpy as np
 
-LAT0, LAT1, LON0, LON1, D = 47.0, 48.0, 9.0, 10.5, 0.02
-NLAT = int(round((LAT1 - LAT0) / D)) + 1
-NLON = int(round((LON1 - LON0) / D)) + 1
+GEBIET = (47.0, 48.0, 9.0, 10.5)          # Ausgabegitter im Test: Süd, Nord, West, Ost
+RAND, D = 0.1, 0.02                       # Zellen reichen 0,1° weiter; mittlerer Abstand 0,02°
+KENNUNG = "c6b12daa91ad64045b26c1b6452a2a20"
+FEHLT = 9999.0
+
+
+def _zellen():
+    r = np.random.default_rng(1)
+    la = np.arange(GEBIET[0] - RAND, GEBIET[1] + RAND + D / 2, D)
+    lo = np.arange(GEBIET[2] - RAND, GEBIET[3] + RAND + D / 2, D)
+    LA, LO = (x.ravel() for x in np.meshgrid(la, lo, indexing="ij"))
+    LA = LA + r.uniform(-0.006, 0.006, LA.size)
+    LO = LO + r.uniform(-0.006, 0.006, LO.size)
+    k = r.permutation(LA.size)
+    return LA[k], LO[k]
+
+
+CLAT, CLON = _zellen()
+RANDZELLE = ((CLAT < GEBIET[0] - RAND + 0.03) | (CLAT > GEBIET[1] + RAND - 0.03)
+             | (CLON < GEBIET[2] - RAND + 0.03) | (CLON > GEBIET[3] + RAND - 0.03))
 
 
 def gitter():
-    la = LAT0 + np.arange(NLAT) * D
-    lo = LON0 + np.arange(NLON) * D
-    return np.meshgrid(la, lo, indexing="ij")
+    return CLAT, CLON
 
 
 def gelaende():
@@ -45,52 +61,57 @@ def v_f(z, s): return -3.0 + 0.002 * z
 def t_f(z): return 288.15 - 0.0065 * z
 
 
-def grib(werte: np.ndarray) -> bytes:
-    h = eccodes.codes_grib_new_from_samples("regular_ll_sfc_grib2")
+def grib(werte: np.ndarray, kennung: str = KENNUNG, rand: bool = True) -> bytes:
+    """Aufbau wie beim DWD: Vorlage 3.101, Packung 5.42 (CCSDS), Randzellen über die Bitmap als fehlend."""
+    h = eccodes.codes_grib_new_from_samples("GRIB2")
     try:
-        eccodes.codes_set(h, "Ni", NLON)
-        eccodes.codes_set(h, "Nj", NLAT)
-        eccodes.codes_set(h, "latitudeOfFirstGridPointInDegrees", LAT0)
-        eccodes.codes_set(h, "longitudeOfFirstGridPointInDegrees", LON0)
-        eccodes.codes_set(h, "latitudeOfLastGridPointInDegrees", LAT1)
-        eccodes.codes_set(h, "longitudeOfLastGridPointInDegrees", LON1)
-        eccodes.codes_set(h, "iDirectionIncrementInDegrees", D)
-        eccodes.codes_set(h, "jDirectionIncrementInDegrees", D)
-        eccodes.codes_set(h, "jScansPositively", 1)
+        w = np.asarray(werte, dtype=np.float64).copy()
+        eccodes.codes_set(h, "gridDefinitionTemplateNumber", 101)
+        eccodes.codes_set(h, "numberOfDataPoints", w.size)
+        eccodes.codes_set(h, "uuidOfHGrid", kennung)
+        if rand:
+            w[RANDZELLE] = FEHLT
+            eccodes.codes_set(h, "bitmapPresent", 1)
+            eccodes.codes_set(h, "missingValue", FEHLT)
         eccodes.codes_set(h, "bitsPerValue", 24)
-        eccodes.codes_set_values(h, werte.astype(np.float64).ravel())
+        eccodes.codes_set(h, "packingType", "grid_ccsds")
+        eccodes.codes_set_values(h, w)
         return eccodes.codes_get_message(h)
     finally:
         eccodes.codes_release(h)
 
 
+def ablage(wurzel: str, lauf: str, var: str, schritt: int, daten: bytes, ebene: int | None = None):
+    teile = [wurzel, var] + (["lvt1", "150", "lv1", str(ebene)] if ebene is not None else [])
+    d = os.path.join(*teile, "r", f"{lauf[:4]}-{lauf[4:6]}-{lauf[6:8]}T{lauf[8:]}:00", "s")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, f"PT{schritt:03d}H00M.grib2"), "wb") as f:
+        f.write(daten)
+
+
 def schreibe(wurzel: str, lauf: str = "2026102412", schritte_3d=range(0, 49), schritte_2d=range(0, 49), ebenen=None):
-    hh = lauf[8:]
     H = hhl()
     ebenen = ebenen or list(range(20, 66))
-    def ablage(var, name, werte):
-        d = os.path.join(wurzel, hh, var)
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, name), "wb") as f:
-            f.write(bz2.compress(grib(werte)))
-    pre = "icon-d2_germany_regular-lat-lon"
+    def ab(var, schritt, werte, ebene=None, **k):
+        ablage(wurzel, lauf, var, schritt, grib(werte, **k), ebene)
+    ab("CLAT", 0, CLAT, rand=False)
+    ab("CLON", 0, CLON, rand=False)
     for k in range(1, 67):
-        ablage("hhl", f"{pre}_time-invariant_{lauf}_000_{k}_hhl.grib2.bz2", H[k])
+        ab("HHL", 0, H[k], k)
     for s in schritte_3d:
         for k in ebenen:
             z = 0.5 * (H[k] + H[k + 1])
-            ablage("u", f"{pre}_model-level_{lauf}_{s:03d}_{k}_u.grib2.bz2", u_f(z, s))
-            ablage("v", f"{pre}_model-level_{lauf}_{s:03d}_{k}_v.grib2.bz2", v_f(z, s))
-            ablage("t", f"{pre}_model-level_{lauf}_{s:03d}_{k}_t.grib2.bz2", t_f(z))
-    one = np.ones((NLAT, NLON))
+            ab("U", s, u_f(z, s), k)
+            ab("V", s, v_f(z, s), k)
+            ab("T", s, t_f(z), k)
+    one = np.ones(CLAT.size)
     for s in schritte_2d:
-        ablage("t_2m", f"{pre}_single-level_{lauf}_{s:03d}_2d_t_2m.grib2.bz2", (290 + 0.1 * s) * one)
-        ablage("td_2m", f"{pre}_single-level_{lauf}_{s:03d}_2d_td_2m.grib2.bz2", 280 * one)
-        ablage("pmsl", f"{pre}_single-level_{lauf}_{s:03d}_2d_pmsl.grib2.bz2", (101500 + 10 * s) * one)
-        ablage("u_10m", f"{pre}_single-level_{lauf}_{s:03d}_2d_u_10m.grib2.bz2", 2 * one)
-        ablage("v_10m", f"{pre}_single-level_{lauf}_{s:03d}_2d_v_10m.grib2.bz2", 1 * one)
-        if s > 0:
-            ablage("vmax_10m", f"{pre}_single-level_{lauf}_{s:03d}_2d_vmax_10m.grib2.bz2", 8 * one)
+        ab("T_2M", s, (290 + 0.1 * s) * one)
+        ab("TD_2M", s, 280 * one)
+        ab("PMSL", s, (101500 + 10 * s) * one)
+        ab("U_10M", s, 2 * one)
+        ab("V_10M", s, 1 * one)
+        ab("VMAX_10M", s, 8 * one)
 
 
 PLAETZE_CSV = """id,ident,type,name,latitude_deg,longitude_deg,elevation_ft,continent,iso_country,iso_region,municipality,scheduled_service,icao_code,iata_code,gps_code,local_code,home_link,wikipedia_link,keywords

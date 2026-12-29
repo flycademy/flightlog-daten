@@ -20,7 +20,8 @@ Log fragt nur den eigenen Server; kein Browser spricht mit DWD, Copernicus, GeoN
 
 - **Wind:**
   - u, v und t der ICON-D2-Modellflächen werden auf feste Höhen umgerechnet: 1000–8000 ft in 1000-ft-Schritten, dazu 10 000, 12 000 und 14 000 ft MSL.
-  - Danach mittelt der Job sie auf ein 0,1°-Gitter, 0 bis 48 Stunden, jede Stunde (der Lauf selbst kommt alle 3 Stunden).
+  - Quelle ist seit Dezember 2026 die neue Ablage des DWD (`/weather/nwp/v1/m/icon-d2/p/…`) mit dem Dreiecksgitter des Modells; die alte (`/weather/nwp/icon-d2/grib/`) hat der DWD abgeschaltet.
+  - Danach mittelt der Job die Modellzellen auf ein 0,1°-Gitter, 0 bis 48 Stunden, jede Stunde (der Lauf selbst kommt alle 3 Stunden).
   - An jedem Flugplatz im Gebiet (OurAirports) kommen stündliche Bodenwerte dazu. Die Temperatur wird auf die Platzhöhe umgerechnet.
   - Vor dem Veröffentlichen prüft der Job die Werte und vergleicht einige Plätze mit Open-Meteo (Modell icon_d2).
 - **Gelände:**
